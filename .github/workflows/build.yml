@@ -21,6 +21,8 @@ jobs:
           grep -rl "setUnlocalizedName" src/main/java | xargs -r sed -i 's/setUnlocalizedName/setTranslationKey/g'
           grep -rl "addVector" src/main/java | xargs -r sed -i 's/addVector/add/g'
           grep -rl "getTabIconItem" src/main/java | xargs -r sed -i 's/getTabIconItem/createIcon/g'
+          sed -i 's/1, 0, 0.1, 0, 0/1, 0.0D, 0.1D, 0.0D, 0.0D/g' src/main/java/com/thanbiphucto/event/CommonTickHandler.java
+          
           
         
       - name: Cai dat Java 8

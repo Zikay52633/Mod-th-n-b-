@@ -1,0 +1,36 @@
+name: Build Forge 1.12.2 Mod
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lay ma nguon
+        uses: actions/checkout@v4
+
+      - name: Giai nen file ZIP
+        run: unzip -o ThanBiPhucTo_Forge1.12.2_Source.zip
+
+      - name: Cai dat Java 8
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '8'
+
+      - name: Cai dat Gradle 4.10.3
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '4.10.3'
+
+      - name: Build file JAR
+        run: gradle setupDecompWorkspace build --no-daemon
+
+      - name: Xuat file JAR de tai ve
+        uses: actions/upload-artifact@v4
+        with:
+          name: thanbiphucto-1.12.2-jar
+          path: build/libs/*.jar

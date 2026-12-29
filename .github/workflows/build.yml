@@ -11,9 +11,7 @@ jobs:
     steps:
       - name: Lay ma nguon
         uses: actions/checkout@v4
-
-      - name: Giai nen file ZIP
-        run: unzip -o ThanBiPhucTo_Forge1.12.2_Source.zip
+        
       - name: Giai nen file ZIP
         run: unzip -o *.zip
 

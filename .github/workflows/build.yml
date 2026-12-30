@@ -21,10 +21,11 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Cai Gradle 8.12.1
+      # Loom 1.19.6 requires a newer Gradle than the previous 8.12.1 setup.
+      - name: Cai Gradle 9.8.2
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '8.12.1'
+          gradle-version: '9.8.2'
 
       - name: Kiem tra va giai nen ZIP bang Python
         shell: bash
@@ -35,22 +36,16 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile, BadZipFile
 
-          expected = Path('ThanBiPhucTo-source-fixed.zip')
-          if expected.exists():
-              archive = expected
-          else:
-              candidates = sorted(Path('.').glob('*.zip'))
-              if len(candidates) != 1:
-                  names = ', '.join(str(p) for p in candidates) or '(khong co file ZIP)'
-                  raise SystemExit(f'Can dung 1 file ZIP o thu muc goc; tim thay: {names}')
-              archive = candidates[0]
+          candidates = sorted(Path('.').glob('*.zip'))
+          if not candidates:
+              raise SystemExit('Khong tim thay file ZIP ma nguon o thu muc goc.')
+          archive = next((p for p in candidates if 'loom-fix' in p.name), candidates[0])
 
           try:
               with ZipFile(archive) as zf:
                   bad = zf.testzip()
                   if bad is not None:
                       raise SystemExit(f'ZIP hong CRC tai: {bad}')
-
                   root = Path('.').resolve()
                   for info in zf.infolist():
                       target = (root / info.filename).resolve()
@@ -70,9 +65,13 @@ jobs:
           print(f'Du an: {project}')
           PY
 
-      - name: Build mod
-        run: gradle --no-daemon --stacktrace clean build
+      - name: Kiem tra phien ban Loom
         working-directory: ${{ env.THANBI_PROJECT_DIR }}
+        run: grep -n "fabric-loom" build.gradle
+
+      - name: Build mod
+        working-directory: ${{ env.THANBI_PROJECT_DIR }}
+        run: gradle --no-daemon --stacktrace clean build
 
       - name: Tai len file JAR
         uses: actions/upload-artifact@v4

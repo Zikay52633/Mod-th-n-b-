@@ -1,47 +1,130 @@
 name: Build mod
+
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
     paths:
       - '**'
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
+
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - name: Set up Gradle
+
+      - name: Set up Gradle 8.14.3
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
-      - name: Locate project
+
+      # Supports both repository layouts:
+      # 1) build.gradle is checked in directly (or in a subfolder).
+      # 2) The repository contains the source ZIP and it must be extracted first.
+      - name: Locate or extract mod project
         id: project
         shell: bash
         run: |
-          if [ -f build.gradle ]; then
-            echo "dir=." >> "$GITHUB_OUTPUT"
-          elif [ -f ThanBiPhucTo/build.gradle ]; then
-            echo "dir=ThanBiPhucTo" >> "$GITHUB_OUTPUT"
-          else
-            echo "Cannot find build.gradle"; find . -maxdepth 3 -name build.gradle -print; exit 1
-          fi
-      - name: Verify Loom and Java
+          set -euo pipefail
+          python3 <<'PY'
+          import os
+          import pathlib
+          import zipfile
+
+          workspace = pathlib.Path(os.environ['GITHUB_WORKSPACE']).resolve()
+          excluded = {'.git', '.gradle', 'build', '.github'}
+
+          def find_build_files(root):
+              found = []
+              for current, dirs, files in os.walk(root):
+                  dirs[:] = [d for d in dirs if d not in excluded]
+                  if 'build.gradle' in files or 'build.gradle.kts' in files:
+                      name = 'build.gradle' if 'build.gradle' in files else 'build.gradle.kts'
+                      found.append(pathlib.Path(current) / name)
+              return found
+
+          builds = find_build_files(workspace)
+          if not builds:
+              archives = sorted(
+                  p for p in workspace.rglob('*.zip')
+                  if not any(part in excluded for part in p.parts)
+              )
+              if not archives:
+                  raise SystemExit(
+                      'No build.gradle found and no source ZIP exists in the repository. '
+                      'Upload the ThanBiPhucTo source ZIP to the repository, or commit the '
+                      'contents of the ZIP so build.gradle is visible.'
+                  )
+
+              extraction_root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'thanbi-source-extracted'
+              extraction_root.mkdir(parents=True, exist_ok=True)
+              extracted_any = False
+              for archive in archives:
+                  try:
+                      with zipfile.ZipFile(archive) as zf:
+                          for info in zf.infolist():
+                              # Reject absolute paths and ../ entries to prevent ZIP traversal.
+                              target = (extraction_root / info.filename).resolve()
+                              if not target.is_relative_to(extraction_root.resolve()):
+                                  raise SystemExit(f'Unsafe path in ZIP: {info.filename}')
+                          zf.extractall(extraction_root)
+                      extracted_any = True
+                      print(f'Extracted source archive: {archive.relative_to(workspace)}')
+                  except zipfile.BadZipFile:
+                      print(f'Skipping non-source/invalid ZIP: {archive.relative_to(workspace)}')
+
+              if not extracted_any:
+                  raise SystemExit('No valid source ZIP could be extracted.')
+              builds = find_build_files(extraction_root)
+
+          if not builds:
+              raise SystemExit(
+                  'ZIP/repository was inspected, but no build.gradle or build.gradle.kts was found. '
+                  'Make sure the source ZIP contains the ThanBiPhucTo project.'
+              )
+
+          # Prefer the intended project folder if more than one Gradle file is present.
+          builds.sort(key=lambda p: (0 if 'ThanBiPhucTo' in p.parts else 1, len(p.parts)))
+          build_file = builds[0]
+          project_dir = build_file.parent.resolve()
+          print(f'Using Gradle project: {project_dir}')
+          print('Project files:')
+          for item in sorted(project_dir.iterdir()):
+              print(' -', item.name)
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write(f'dir={project_dir}\n')
+          PY
+
+      - name: Verify toolchain and project configuration
         working-directory: ${{ steps.project.outputs.dir }}
+        shell: bash
         run: |
+          set -euo pipefail
           java -version
-          grep -n "fabric-loom" build.gradle
-      - name: Build
+          gradle --version
+          test -f build.gradle || test -f build.gradle.kts
+          test -f settings.gradle || test -f settings.gradle.kts
+          grep -n "fabric-loom" build.gradle || grep -n "fabric-loom" build.gradle.kts
+
+      - name: Build mod
         working-directory: ${{ steps.project.outputs.dir }}
         run: gradle --no-daemon clean build --stacktrace
+
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: than-bi-phuc-to-1.21.1
+          name: than-bi-phuc-to-minecraft-1.21.1
           path: ${{ steps.project.outputs.dir }}/build/libs/*.jar
           if-no-files-found: error
+          retention-days: 14

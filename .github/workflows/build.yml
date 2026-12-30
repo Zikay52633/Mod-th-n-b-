@@ -1,81 +1,47 @@
-name: Xay dung Than Bi Phuc To
-
+name: Build mod
 on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
-
-permissions:
-  contents: read
-
+    paths:
+      - '**'
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Lay ma nguon
+      - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cai Java 21
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-
-      # Loom 1.19.6 requires a newer Gradle than the previous 8.12.1 setup.
-      - name: Cai Gradle 9.8.2
-        uses: gradle/actions/setup-gradle@v6
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.8.2'
-
-      - name: Kiem tra va giai nen ZIP bang Python
+          gradle-version: '8.14.3'
+      - name: Locate project
+        id: project
         shell: bash
         run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          from zipfile import ZipFile, BadZipFile
-
-          candidates = sorted(Path('.').glob('*.zip'))
-          if not candidates:
-              raise SystemExit('Khong tim thay file ZIP ma nguon o thu muc goc.')
-          archive = next((p for p in candidates if 'loom-fix' in p.name), candidates[0])
-
-          try:
-              with ZipFile(archive) as zf:
-                  bad = zf.testzip()
-                  if bad is not None:
-                      raise SystemExit(f'ZIP hong CRC tai: {bad}')
-                  root = Path('.').resolve()
-                  for info in zf.infolist():
-                      target = (root / info.filename).resolve()
-                      if target != root and root not in target.parents:
-                          raise SystemExit(f'Duong dan khong an toan trong ZIP: {info.filename}')
-                  zf.extractall(root)
-          except BadZipFile as exc:
-              raise SystemExit(f'File ZIP khong hop le: {exc}')
-
-          projects = [p.parent for p in Path('.').rglob('build.gradle')
-                      if '.git' not in p.parts and 'build' not in p.parts]
-          if not projects:
-              raise SystemExit('Khong tim thay build.gradle sau khi giai nen.')
-          project = projects[0].resolve()
-          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
-              env.write(f'THANBI_PROJECT_DIR={project}\n')
-          print(f'Du an: {project}')
-          PY
-
-      - name: Kiem tra phien ban Loom
-        working-directory: ${{ env.THANBI_PROJECT_DIR }}
-        run: grep -n "fabric-loom" build.gradle
-
-      - name: Build mod
-        working-directory: ${{ env.THANBI_PROJECT_DIR }}
-        run: gradle --no-daemon --stacktrace clean build
-
-      - name: Tai len file JAR
+          if [ -f build.gradle ]; then
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          elif [ -f ThanBiPhucTo/build.gradle ]; then
+            echo "dir=ThanBiPhucTo" >> "$GITHUB_OUTPUT"
+          else
+            echo "Cannot find build.gradle"; find . -maxdepth 3 -name build.gradle -print; exit 1
+          fi
+      - name: Verify Loom and Java
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          java -version
+          grep -n "fabric-loom" build.gradle
+      - name: Build
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: gradle --no-daemon clean build --stacktrace
+      - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ThanBiPhucTo-Fabric-1.21.1-JAR
-          path: ${{ env.THANBI_PROJECT_DIR }}/build/libs/*.jar
+          name: than-bi-phuc-to-1.21.1
+          path: ${{ steps.project.outputs.dir }}/build/libs/*.jar
           if-no-files-found: error

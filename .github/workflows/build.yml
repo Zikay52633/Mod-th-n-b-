@@ -14,6 +14,8 @@ jobs:
         
       - name: Giai nen file ZIP
         run: unzip -o *.zip
+        sed -i 's/new LayerPinnedNail<>(this)/new LayerPinnedNail<>()/g' src/main/java/com/thanbiphucto/client/render/RenderQuyMong.java
+        
 
       - name: Chinh version Forge & sua ham stable_39
         run: |

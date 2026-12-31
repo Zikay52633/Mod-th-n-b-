@@ -1,16 +1,9 @@
-name: Build mod
+name: Build Fabric 1.21.1 Mod
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main, master]
-    paths:
-      - '**/*.zip'
-      - '**/*.gradle'
-      - '.github/workflows/build.yml'
-
-permissions:
-  contents: read
+    branches: [ main, master ]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -19,121 +12,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Loom 1.19.6 needs Java 25 to run Gradle.
-      - name: Install Java 21 (Minecraft compile toolchain)
+      - name: Unzip mod source
+        run: unzip -o *.zip
+
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
           java-version: '21'
+          distribution: 'temurin'
 
-      # This second setup makes JDK 25 the JVM used to launch Gradle.
-      - name: Install Java 25 (Gradle runtime)
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      - name: Set up Gradle 9.8.2
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.8.2'
+          gradle-version: '8.11.1'
 
-      - name: Locate or extract project
-        id: project
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 <<'PY'
-          import os
-          import pathlib
-          import zipfile
+      - name: Build Mod JAR
+        run: gradle build --no-daemon
 
-          root = pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve()
-          extracted = pathlib.Path(os.environ["RUNNER_TEMP"]) / "thanbi-source-extracted"
-          excluded = {".git", ".gradle", "build", ".github"}
-
-          def find_build_files(base):
-              found = []
-              for current, dirs, files in os.walk(base):
-                  dirs[:] = [d for d in dirs if d not in excluded]
-                  if "build.gradle" in files:
-                      found.append(pathlib.Path(current).resolve())
-              return found
-
-          projects = find_build_files(root)
-          if not projects:
-              archives = [
-                  p for p in root.rglob("*.zip")
-                  if not any(part in excluded for part in p.parts)
-              ]
-              if not archives:
-                  raise SystemExit("Không tìm thấy build.gradle hoặc file ZIP mã nguồn.")
-
-              extracted.mkdir(parents=True, exist_ok=True)
-              for archive in archives:
-                  with zipfile.ZipFile(archive) as zf:
-                      for item in zf.infolist():
-                          target = (extracted / item.filename).resolve()
-                          if not target.is_relative_to(extracted.resolve()):
-                              raise SystemExit("ZIP có đường dẫn không an toàn: " + item.filename)
-                      zf.extractall(extracted)
-
-              projects = find_build_files(extracted)
-
-          if not projects:
-              raise SystemExit("Đã giải nén nhưng vẫn không tìm thấy build.gradle.")
-
-          projects.sort(key=lambda p: (0 if p.name.lower() == "thanbiphucto" else 1, len(p.parts)))
-          project = projects[0]
-          print("Project directory:", project)
-
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"dir={project}\n")
-          PY
-
-      - name: Configure Java 21 toolchain for Gradle
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "Gradle runtime JVM:"
-          java -version
-          if [ -z "${JAVA_HOME_21_X64:-}" ]; then
-            echo "Không tìm thấy JAVA_HOME_21_X64 do setup-java tạo ra."
-            exit 1
-          fi
-          mkdir -p "$HOME/.gradle"
-          echo "org.gradle.java.installations.paths=$JAVA_HOME_21_X64" >> "$HOME/.gradle/gradle.properties"
-          echo "JDK 21 toolchain path: $JAVA_HOME_21_X64"
-
-      - name: Verify project configuration
-        working-directory: ${{ steps.project.outputs.dir }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "Expected Minecraft target:"
-          grep -n '^minecraft_version=' gradle.properties
-          echo "Expected Java compile toolchain:"
-          grep -n 'JavaLanguageVersion.of(21)' build.gradle
-          grep -n 'options.release = 21' build.gradle
-          echo "Expected Loom:"
-          grep -n "fabric-loom" build.gradle
-          grep -q "version '1.19.6'" build.gradle || {
-            echo "build.gradle chưa dùng Fabric Loom 1.19.6."
-            exit 1
-          }
-
-      - name: Build mod
-        working-directory: ${{ steps.project.outputs.dir }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          gradle --no-daemon --stacktrace clean build
-
-      - name: Upload JAR
-        if: success()
+      - name: Upload Built Mod JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ThanBiPhucTo-Minecraft-1.21.1-Java21
-          path: ${{ steps.project.outputs.dir }}/build/libs/*.jar
-          if-no-files-found: error
-          retention-days: 14
+          name: ThanBiPhucTo-Fabric-1.21.1
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+            !build/libs/*-dev.jar

@@ -15,7 +15,6 @@ jobs:
       - name: DuongTien_Fabric_1.21.1_GeckoLib_v1.1_Cutscene.zip
         run: |
           unzip -o *.zip
-          sed -i 's/if (ghost.isTemplePinned())/if (ghost instanceof com.thanbiphucto.entity.QuyNhanChiChuEntity lord \&\& lord.isTemplePinned())/' src/main/java/com/thanbiphucto/item/DinhQuanTaiItem.java
           
 
       - name: Set up JDK 21

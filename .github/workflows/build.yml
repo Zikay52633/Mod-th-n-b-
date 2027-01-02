@@ -12,6 +12,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Unzip source archive
+        run: unzip -o ThanBiPhucTo_DuongTien_Fabric1.21.1.zip
+
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
